@@ -1,0 +1,73 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: track-payments-db
+    environment:
+      POSTGRES_USER: trackpay
+      POSTGRES_PASSWORD: trackpay
+      POSTGRES_DB: trackpay
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trackpay -d trackpay"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: track-payments-ollama
+    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-s_emanuilov/BgGPT-v1.0:2.6b}
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+      - ./ollama-entrypoint.sh:/entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: track-payments-backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://trackpay:trackpay@postgres:5432/trackpay
+      FRONTEND_ORIGIN: http://localhost:8080
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-s_emanuilov/BgGPT-v1.0:2.6b}
+      OLLAMA_ENABLED: ${OLLAMA_ENABLED:-true}
+      LEASING_PDF_DIR: /data/leasing-invoices
+    ports:
+      - "8000:8000"
+    volumes:
+      - backend_data:/data
+      - ./leasing-invoices:/data/leasing-invoices
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: track-payments-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:
+  ollama_data:
+  backend_data:
